@@ -64,28 +64,32 @@ def get_nbm_qmd(init_dt, lead_hrs, var_type, session):
     start_byte, end_byte = None, None
     lines = r_idx.text.splitlines()
 
-    var_tokens = {
-        'max': ':tmax:',
-        'min': ':tmin:',
-        'dpt': ':dpt:',
-    }
-    target_token = var_tokens[var_type]
-
     for i, line in enumerate(lines):
         line_lower = line.lower()
-        if "50% level" in line_lower and "2 m above ground" in line_lower and target_token in line_lower:
-            start_byte = int(line.split(':')[1])
+        if "50% level" in line_lower and "2 m above ground" in line_lower:
+            is_rh = any(tok in line_lower for tok in (":rh:", ":maxrh:", ":minrh:"))
+            if (var_type == 'max' and "max" in line_lower and not is_rh) or \
+               (var_type == 'min' and "min" in line_lower and not is_rh) or \
+               (var_type == 'dpt' and ":dpt:" in line_lower):
+                start_byte = int(line.split(':')[1])
 
-            # Scan forward for the next line with a strictly greater byte offset
-            for next_line in lines[i + 1:]:
-                next_byte = int(next_line.split(':')[1])
-                if next_byte > start_byte:
-                    end_byte = next_byte - 1
-                    break
-            break
+                # Scan forward for the next line with a strictly greater byte offset
+                for next_line in lines[i + 1:]:
+                    next_byte = int(next_line.split(':')[1])
+                    if next_byte > start_byte:
+                        end_byte = next_byte - 1
+                        break
+                break
 
     if start_byte is None:
-        raise Exception(f"{var_type.upper()} (50%) not found in GRIB index.")
+        candidates = [
+            l for l in lines
+            if "50% level" in l.lower() and "2 m above ground" in l.lower()
+        ]
+        raise Exception(
+            f"{var_type.upper()} (50%) not found in GRIB index. "
+            f"2m/50% candidates: {candidates[:5]}"
+        )
 
     headers = {"Range": f"bytes={start_byte}-{end_byte}" if end_byte else f"bytes={start_byte}-"}
     r_grib = session.get(f"{base_url}/{grib_name}", headers=headers, timeout=30)
